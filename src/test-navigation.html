@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Navigation Test</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 20px auto;
+            padding: 20px;
+        }
+        .container {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+        }
+        .panel {
+            border: 1px solid #ddd;
+            padding: 15px;
+            border-radius: 5px;
+        }
+        .file-list {
+            list-style: none;
+            padding: 0;
+        }
+        .file-item {
+            padding: 10px;
+            margin: 5px 0;
+            background: #f5f5f5;
+            border: 1px solid #ddd;
+            cursor: pointer;
+            border-radius: 3px;
+        }
+        .file-item.selected {
+            background: #0078d4;
+            color: white;
+            border-color: #0078d4;
+        }
+        .controls {
+            margin-bottom: 20px;
+            padding: 15px;
+            background: #f9f9f9;
+            border-radius: 5px;
+        }
+        button {
+            padding: 10px 20px;
+            margin-right: 10px;
+            background: #0078d4;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+        .info {
+            margin: 10px 0;
+            padding: 10px;
+            background: #e3f2fd;
+            border-radius: 3px;
+        }
+        .preview {
+            padding: 15px;
+            background: #f5f5f5;
+            border-radius: 3px;
+            min-height: 100px;
+        }
+        .log {
+            margin-top: 20px;
+            padding: 15px;
+            background: #263238;
+            color: #aed581;
+            border-radius: 5px;
+            max-height: 300px;
+            overflow-y: auto;
+            font-family: 'Courier New', monospace;
+            font-size: 12px;
+        }
+        .log-entry {
+            margin: 2px 0;
+        }
+    </style>
+</head>
+<body>
+    <h1>Navigation Test - Simulating Svelte Store Behavior</h1>
+
+    <div class="controls">
+        <button id="prev-btn">Previous Case</button>
+        <button id="next-btn">Next Case</button>
+        <div class="info">
+            <strong>Current Case:</strong> <span id="case-info"></span><br>
+            <strong>Selected File Index:</strong> <span id="selected-index"></span><br>
+            <strong>Current Case Index:</strong> <span id="case-index"></span>
+        </div>
+    </div>
+
+    <div class="container">
+        <div class="panel">
+            <h3>Files to Process</h3>
+            <ul class="file-list" id="file-list"></ul>
+        </div>
+        <div class="panel">
+            <h3>Preview</h3>
+            <div class="preview" id="preview">No file selected</div>
+        </div>
+    </div>
+
+    <div class="log" id="log"></div>
+
+    <script>
+        // Simulate Svelte stores
+        function writable(initialValue) {
+            let value = initialValue;
+            const subscribers = [];
+
+            return {
+                subscribe(callback) {
+                    subscribers.push(callback);
+                    callback(value);
+                    return () => {
+                        const index = subscribers.indexOf(callback);
+                        if (index !== -1) subscribers.splice(index, 1);
+                    };
+                },
+                set(newValue) {
+                    if (value !== newValue) {
+                        log(`Store updated: ${value} -> ${newValue}`, 'store');
+                    }
+                    value = newValue;
+                    subscribers.forEach(callback => callback(value));
+                },
+                get() {
+                    return value;
+                }
+            };
+        }
+
+        // Mock data - simulating cases with different numbers of files
+        const mockCases = [
+            {
+                folderName: "Case 1 [12-345]",
+                filesToProcess: [
+                    { name: "doc1.pdf", path: "/path/to/doc1.pdf" },
+                    { name: "doc2.pdf", path: "/path/to/doc2.pdf" },
+                    { name: "doc3.pdf", path: "/path/to/doc3.pdf" }
+                ]
+            },
+            {
+                folderName: "Case 2 [23-456]",
+                filesToProcess: [
+                    { name: "single-file.pdf", path: "/path/to/single.pdf" }
+                ]
+            },
+            {
+                folderName: "Case 3 [34-567]",
+                filesToProcess: [
+                    { name: "fileA.pdf", path: "/path/to/fileA.pdf" },
+                    { name: "fileB.pdf", path: "/path/to/fileB.pdf" }
+                ]
+            },
+            {
+                folderName: "Case 4 [45-678]",
+                filesToProcess: [
+                    { name: "only-one.pdf", path: "/path/to/only-one.pdf" }
+                ]
+            }
+        ];
+
+        // Create stores
+        const cases = writable(mockCases);
+        const currentCaseIndex = writable(0);
+        const selectedFileIndex = writable(-1);
+
+        // Log function
+        const logContainer = document.getElementById('log');
+        function log(message, type = 'info') {
+            const entry = document.createElement('div');
+            entry.className = 'log-entry';
+            const timestamp = new Date().toLocaleTimeString();
+            entry.textContent = `[${timestamp}] [${type}] ${message}`;
+            logContainer.appendChild(entry);
+            logContainer.scrollTop = logContainer.scrollHeight;
+        }
+
+        // Reactive computations
+        let currentCase = null;
+        let selectedFile = null;
+
+        // Subscribe to stores and update UI
+        cases.subscribe(value => {
+            log(`Cases updated (${value.length} cases)`, 'update');
+            updateCurrentCase();
+        });
+
+        currentCaseIndex.subscribe(value => {
+            log(`Current case index changed to: ${value}`, 'update');
+            updateCurrentCase();
+            updateUI();
+        });
+
+        selectedFileIndex.subscribe(value => {
+            log(`Selected file index changed to: ${value}`, 'update');
+            updateSelectedFile();
+            updateUI();
+        });
+
+        function updateCurrentCase() {
+            const caseIndex = currentCaseIndex.get();
+            const allCases = cases.get();
+            if (caseIndex >= 0 && caseIndex < allCases.length) {
+                currentCase = allCases[caseIndex];
+                log(`Current case set to: ${currentCase.folderName} (${currentCase.filesToProcess.length} files)`, 'compute');
+            } else {
+                currentCase = null;
+                log('Current case set to: null', 'compute');
+            }
+        }
+
+        function updateSelectedFile() {
+            const fileIndex = selectedFileIndex.get();
+            log(`Computing selectedFile with fileIndex=${fileIndex}, currentCase=${currentCase?.folderName}`, 'compute');
+
+            if (!currentCase) {
+                selectedFile = null;
+                log('Selected file set to: null (no current case)', 'compute');
+                return;
+            }
+            if (fileIndex < 0) {
+                selectedFile = null;
+                log('Selected file set to: null (index < 0)', 'compute');
+                return;
+            }
+            if (fileIndex >= currentCase.filesToProcess.length) {
+                selectedFile = null;
+                log(`Selected file set to: null (index ${fileIndex} >= length ${currentCase.filesToProcess.length})`, 'compute');
+                return;
+            }
+
+            selectedFile = currentCase.filesToProcess[fileIndex];
+            log(`Selected file set to: ${selectedFile.name} from case ${currentCase.folderName}`, 'compute');
+        }
+
+        function updateUI() {
+            // Update case info
+            const caseIndex = currentCaseIndex.get();
+            const allCases = cases.get();
+            document.getElementById('case-info').textContent =
+                currentCase ? `${currentCase.folderName} (${caseIndex + 1} of ${allCases.length})` : 'None';
+            document.getElementById('case-index').textContent = caseIndex;
+            document.getElementById('selected-index').textContent = selectedFileIndex.get();
+
+            // Update file list
+            const fileList = document.getElementById('file-list');
+            fileList.innerHTML = '';
+            if (currentCase) {
+                currentCase.filesToProcess.forEach((file, index) => {
+                    const li = document.createElement('li');
+                    li.className = 'file-item';
+                    if (index === selectedFileIndex.get()) {
+                        li.classList.add('selected');
+                    }
+                    li.textContent = file.name;
+                    li.onclick = () => handleFileSelect(index);
+                    fileList.appendChild(li);
+                });
+            }
+
+            // Update preview
+            const preview = document.getElementById('preview');
+            if (selectedFile) {
+                preview.innerHTML = `
+                    <strong>File:</strong> ${selectedFile.name}<br>
+                    <strong>Path:</strong> ${selectedFile.path}<br>
+                    <strong>From Case:</strong> ${currentCase.folderName}
+                `;
+            } else {
+                preview.textContent = 'No file selected';
+            }
+
+            // Update buttons
+            document.getElementById('prev-btn').disabled = caseIndex === 0;
+            document.getElementById('next-btn').disabled = caseIndex === allCases.length - 1;
+        }
+
+        // Navigation handlers (matching your Svelte code)
+        function handlePrevious() {
+            const caseIndex = currentCaseIndex.get();
+            if (caseIndex > 0) {
+                const newIndex = caseIndex - 1;
+                log(`handlePrevious: moving from case ${caseIndex} to ${newIndex}`, 'action');
+                const allCases = cases.get();
+                const prevCase = allCases[newIndex];
+                const newSelectedIndex = prevCase.filesToProcess.length > 0 ? 0 : -1;
+
+                log(`handlePrevious: will set caseIndex to ${newIndex} and selectedFileIndex to ${newSelectedIndex}`, 'action');
+                currentCaseIndex.set(newIndex);
+                selectedFileIndex.set(newSelectedIndex);
+            }
+        }
+
+        function handleNext() {
+            const caseIndex = currentCaseIndex.get();
+            const allCases = cases.get();
+            if (caseIndex < allCases.length - 1) {
+                const newIndex = caseIndex + 1;
+                log(`handleNext: moving from case ${caseIndex} to ${newIndex}`, 'action');
+                const nextCase = allCases[newIndex];
+                const newSelectedIndex = nextCase.filesToProcess.length > 0 ? 0 : -1;
+
+                log(`handleNext: will set caseIndex to ${newIndex} and selectedFileIndex to ${newSelectedIndex}`, 'action');
+                currentCaseIndex.set(newIndex);
+                selectedFileIndex.set(newSelectedIndex);
+            }
+        }
+
+        function handleFileSelect(index) {
+            log(`handleFileSelect: selecting file at index ${index}`, 'action');
+            selectedFileIndex.set(index);
+        }
+
+        // Setup event listeners
+        document.getElementById('prev-btn').onclick = handlePrevious;
+        document.getElementById('next-btn').onclick = handleNext;
+
+        // Initialize
+        log('=== Test initialized ===', 'info');
+        log('Try navigating between cases and observe the behavior', 'info');
+        log('Expected: When you navigate to a new case, the first file should be automatically selected', 'info');
+        log('===', 'info');
+
+        // Auto-select first file on initial load
+        const initialCase = cases.get()[0];
+        if (initialCase && initialCase.filesToProcess.length > 0) {
+            selectedFileIndex.set(0);
+        }
+    </script>
+</body>
+</html>
